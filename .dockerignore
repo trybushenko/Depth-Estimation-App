@@ -1,0 +1,9 @@
+*
+!src/
+src/*
+!src/backend/
+!src/depth_estimation/
+!entrypoint.sh
+**/__pycache__/
+**/.env*
+**/*.pyc

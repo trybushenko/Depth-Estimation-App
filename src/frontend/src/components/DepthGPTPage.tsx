@@ -63,7 +63,6 @@ const DepthGPTPage: React.FC = () => {
     sendDepthGPTRequest,
     depthMap,
     rgbImage,
-    lvlmResponse,
     chatHistory,
     loading,
     error,
@@ -85,6 +84,7 @@ const DepthGPTPage: React.FC = () => {
   return (
     <PageContainer>
       <Title>DepthGPT</Title>
+      <p>Experimental. Requires a server configured with SpatialBot.</p>
       <FileInput type="file" accept="image/*" onChange={handleFileChange} />
 
       {rgbImage && (
@@ -109,11 +109,12 @@ const DepthGPTPage: React.FC = () => {
         <InputContainer>
           <TextInput
             type="text"
+            maxLength={1024}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder="Type your question..."
           />
-          <SendButton onClick={handleSend} disabled={loading || !selectedFile || !prompt}>
+          <SendButton onClick={handleSend} disabled={loading || !selectedFile || !prompt.trim()}>
             {loading ? 'Sending...' : 'Send'}
           </SendButton>
         </InputContainer>

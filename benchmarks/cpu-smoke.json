@@ -1,0 +1,21 @@
+{
+  "fixture": "Pillow linear gradient, 256x256 RGB PNG",
+  "input_sha256": "c9bf0558d7b5d8b42d231e61dff3fadfd31e62a799ba405a756b9f42e804bb79",
+  "warmup": 2,
+  "runs": 10,
+  "samples_ms": [
+    2075.6,
+    2072.82,
+    1742.58,
+    1803.99,
+    2203.28,
+    2869.02,
+    2216.71,
+    2192.23,
+    1959.28,
+    1784.22
+  ],
+  "median_ms": 2074.21,
+  "p95_nearest_rank_ms": 2869.02,
+  "mean_ms": 2091.97
+}

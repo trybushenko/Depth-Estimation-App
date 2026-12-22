@@ -24,7 +24,7 @@ interface CameraStreamProps {
   error: string | null;
 }
 
-const CaptureInterval = 100; // Capture every 1000ms (1 second)
+const CaptureInterval = 1000;
 
 const CameraStream: React.FC<CameraStreamProps> = ({
   predictDepthFromFile,
@@ -60,12 +60,13 @@ const CameraStream: React.FC<CameraStreamProps> = ({
 
   // Capture a frame at regular intervals
   useEffect(() => {
+    if (loading) return;
     const interval = setInterval(() => {
       capture();
     }, CaptureInterval);
 
     return () => clearInterval(interval);
-  }, [capture]);
+  }, [capture, loading]);
 
   return (
     <div>

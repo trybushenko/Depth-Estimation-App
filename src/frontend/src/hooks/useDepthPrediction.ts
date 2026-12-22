@@ -46,7 +46,8 @@ export function useDepthPrediction(): UseDepthPredictionReturn {
       }
     } catch (err: any) {
       console.error('Error in predictDepthFromFile:', err);
-      setError(err.response?.data?.detail || 'Error processing the image.');
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : 'Error processing the image.');
     } finally {
       setLoading(false);
     }
