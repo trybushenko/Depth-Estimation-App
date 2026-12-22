@@ -1,63 +1,63 @@
-import os
-from pathlib import Path
+"""Small, verified Depth Anything V2 checkpoint and CPU inference adapter."""
 
-import cv2
-import numpy as np
-import torch
-from loguru import logger
+import hashlib
+import os
+import shutil
+import tempfile
+from pathlib import Path
+from urllib.request import urlopen
+
 from PIL import Image
 
-from src.depth_estimation.estimation_model import DepthModel
-
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-logger.info(f"Using device: {device}")
-
-# Adjust the root path as necessary
-root_path = Path(__file__).resolve().parents[3]
-weights_path_dict = {
-    "vits": Path(os.getcwd()) / "tmp/model-weights/depth_anything_v2_vits.pth",
-    "vitb": Path(os.getcwd()) / "tmp/model-weights/depth_anything_v2_vitb.pth",
-    "vitl": Path(os.getcwd()) / "tmp/model-weights/depth_anything_v2_vitl.pth",
-}
-
-model_configs = {
-    "vits": {"encoder": "vits", "features": 64, "out_channels": (48, 96, 192, 384)},
-    "vitb": {"encoder": "vitb", "features": 128, "out_channels": (96, 192, 384, 768)},
-    "vitl": {
-        "encoder": "vitl",
-        "features": 256,
-        "out_channels": (256, 512, 1024, 1024),
-    },
-    "vitg": {
-        "encoder": "vitg",
-        "features": 384,
-        "out_channels": (1536, 1536, 1536, 1536),
-    },
-}
+WEIGHTS = "depth_anything_v2_vits.pth"
+REVISION = "65ae6e3ee054faf5f2a0b3d079fbf181aaad86a0"
+SHA256 = "715fade13be8f229f8a70cc02066f656f2423a59effd0579197bbf57860e1378"
+URL = f"https://huggingface.co/depth-anything/Depth-Anything-V2-Small/resolve/{REVISION}/{WEIGHTS}"
 
 
-# Load the model at startup
-model = DepthModel(
-    "v2_vits",
-    device=device,
-    model_load_dir=Path(os.getcwd()) / "tmp/model-weights/",
-    grayscale=False,
-)
+def verify(path: Path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != SHA256:
+        raise ValueError(f"Checkpoint checksum mismatch. Remove {path} and restart.")
 
 
-@torch.no_grad()
-def predict_depth(image_bytes_io):
-    try:
+def prepare_weights(directory: Path, download: bool):
+    path = directory / WEIGHTS
+    if path.exists() or not download:
+        verify(path)
+        return
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as target:
+        temp = Path(target.name)
+        try:
+            with urlopen(URL, timeout=60) as source:
+                shutil.copyfileobj(source, target)
+            target.close()
+            verify(temp)
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
 
-        img_array = np.frombuffer(image_bytes_io, dtype=np.uint8)
-        image = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
 
-        prediction = model.infer([image])[0]
+def load_depth():
+    directory = Path(os.getenv("WEIGHTS_DIR", "tmp/model-weights"))
+    prepare_weights(directory, os.getenv("DOWNLOAD_WEIGHTS") == "1")
 
-        # Log prediction details
-        logger.info(f"Depth map shape: {prediction.shape}")
+    import cv2
+    import numpy as np
+    import torch
 
-        return prediction
-    except Exception as e:
-        logger.error(f"Error in predict_depth: {e}")
-        raise
+    from src.depth_estimation.estimation_model import DepthModel
+
+    model = DepthModel("v2_vits", device=os.getenv("DEPTH_DEVICE", "cpu"), model_load_dir=directory)
+
+    @torch.inference_mode()
+    def predict(image: Image.Image) -> Image.Image:
+        bgr = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
+        depth = model.infer([bgr])[0]
+        return Image.fromarray(cv2.cvtColor(depth, cv2.COLOR_BGR2RGB))
+
+    return predict

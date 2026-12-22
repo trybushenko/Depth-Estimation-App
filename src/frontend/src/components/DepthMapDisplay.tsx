@@ -9,7 +9,7 @@ const ImageContainer = styled.div`
 
 const DepthImage = styled.img`
   width: 480px;
-  height: 360px;
+  height: auto;
   border: 2px solid #ff9800;
   border-radius: 4px;
 

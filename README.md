@@ -1,143 +1,65 @@
 # Depth Estimation App
 
-A containerized computer-vision application for monocular depth estimation, built around **Depth Anything V2** with a **FastAPI** backend and **React/Nginx** frontend.
+Upload a photo or use a webcam to visualize relative depth with Depth Anything V2 ViT-S. React sends one multipart image at a time through Nginx to FastAPI. The result is a colorized PNG. Its colors show relative depth within the image and do not measure distances in meters.
 
-The project is primarily a public engineering artifact: model integration, API serving, containerization, benchmarking, and a small experimental multimodal extension live in one repository.
+## Run on CPU
 
-## What this project demonstrates
+Use Docker Compose with Linux x86-64 containers. No GPU, Hugging Face login or SpatialBot installation is needed.
 
-- wrapping a PyTorch vision model behind an HTTP API
-- image upload validation and inference handling with FastAPI
-- containerized backend/frontend deployment with Docker
-- runtime model-weight management rather than baking weights into the image
-- benchmarking model variants across latency, throughput, and system-resource usage
-- integrating model output into a browser-facing application
-- experimenting with RGB + predicted-depth inputs for a vision-language model
-
-## Architecture
-
-```mermaid
-flowchart LR
-    U[Browser] --> N[Nginx / React]
-    N -->|/predict| A[FastAPI]
-    A --> D[Depth Anything V2<br/>ViT-S]
-    D --> A
-    A -->|base64 PNG depth map| N
-
-    A -. experimental .-> V[SpatialBot-3B]
-    D -. depth image .-> V
-    V -. text response .-> A
+```bash
+docker compose up --build --wait --wait-timeout 240
+curl -fsS http://localhost:8080/readyz
+curl -fsS -F file=@photo.jpg http://localhost:8080/predict > response.json
 ```
 
-The default depth path uses a **Depth Anything V2 ViT-S** model. The backend loads the model once at startup and runs inference under `torch.no_grad()`.
+Open [the app](http://localhost:8080) or [the API docs](http://localhost:8000/docs). The camera waits for the current prediction before requesting another frame. Stop with `docker compose down`.
 
-## Repository structure
+The first start downloads the [official checkpoint](https://huggingface.co/depth-anything/Depth-Anything-V2-Small/commit/65ae6e3ee054faf5f2a0b3d079fbf181aaad86a0) into the named weights volume. The loader verifies SHA-256 before installing or loading the checkpoint. Set `DOWNLOAD_WEIGHTS=0` for cached-only startup. If readiness fails, check `docker compose logs backend` and restart the backend after fixing access to the checkpoint.
 
-```text
-.
-├── notebooks/                  # model experiments and benchmarking
-├── src/
-│   ├── backend/                # FastAPI API and model adapters
-│   ├── depth_estimation/       # Depth Anything wrapper and CV utilities
-│   └── frontend/               # React application served by Nginx
-├── docker-compose.yml
-├── entrypoint.sh               # runtime model-weight bootstrap
-├── pyproject.toml
-└── README.md
+The service uses the Python 3.12 requirements in `src/backend`. The root Poetry environment is for the original research notebooks. To run locally without Docker on Linux x86-64, use a fresh Python 3.12 virtual environment from the repository root.
+
+```bash
+python -m pip install --no-deps --index-url https://download.pytorch.org/whl/cpu torch==2.10.0+cpu torchvision==0.25.0+cpu
+python -m pip install -r src/backend/requirements-cpu.txt
+DOWNLOAD_WEIGHTS=1 OMP_NUM_THREADS=2 python -m uvicorn src.backend.main:app
 ```
+
+Local weights default to `tmp/model-weights`. Override with `WEIGHTS_DIR`. The default `DEPTH_DEVICE=cpu` applies to model parameters and inputs.
 
 ## API
 
-### `POST /predict`
+| Route | Request and response |
+| --- | --- |
+| GET /healthz | Liveness |
+| GET /readyz | 200 after depth initialization, 503 on failure |
+| POST /predict | Multipart `file` → `depth_map` as base64 RGB PNG |
+| GET /depthgpt | React page at the frontend origin |
+| POST /depthgpt | `file` and `prompt` → `rgb_image`, `depth_map`, `lvlm_response` |
+| POST /analyze | Two `images` fields in RGB and depth order, plus `prompt` → `response` |
 
-Accepts an uploaded image, runs depth estimation, and returns the generated depth map as a base64-encoded PNG.
+The API checks MIME type and decodes JPEG, PNG, GIF, BMP, TIFF and WebP. Limits are 5 MiB and 12 megapixels per image and a maximum 3:1 aspect ratio in either orientation. The encoder scales the short edge to 518 pixels, so panoramas can otherwise consume excessive memory. Invalid files return 400, oversized images 413, unsupported MIME types 415 and missing required fields 422. Each worker accepts one inference at a time and returns 503 when busy.
 
-Supported input MIME types include JPEG, PNG, GIF, BMP, TIFF, and WebP.
+### Optional SpatialBot experiment
 
-### `POST /depthgpt` — experimental
+Both experimental POST routes return 503 by default. The CPU image omits Transformers. To experiment in a separate environment with compatible Transformers and PyTorch, set `SPATIALBOT_DIR` to an absolute, administrator-reviewed local SpatialBot snapshot with tokenizer, custom Python modules and safetensors. Set `HF_HUB_OFFLINE=1` and provide local dependencies. The first valid request triggers loading. **The loader executes custom Python from the snapshot. Only use code you have reviewed.** Never use an upload directory. The experiment consumes colorized depth and has only been tested with a mock generator.
 
-Combines the original RGB image with the generated depth map and passes both to a vision-language model together with a text prompt.
+## Verification
 
-This path is exploratory rather than the core application flow.
-
-## Benchmarking
-
-The repository includes notebooks for comparing Depth Anything model variants and tracking both inference performance and machine utilization.
-
-The benchmark tooling records:
-
-- mean and percentile latency
-- throughput
-- CPU utilization
-- RAM utilization
-- GPU utilization
-- GPU-memory utilization
-
-Warm-up runs and repeated inference are used so the comparison is not based on a single timing sample.
-
-See:
-
-- `notebooks/2024-11-16-depth-anything-launch-and-benchmark.ipynb`
-- `notebooks/2024-11-23-benchmark-depth-anything-models.ipynb`
-
-## Running locally
-
-### Prerequisites
-
-- Docker
-- NVIDIA Container Toolkit for the CUDA backend image
-- Git
-
-The backend image is based on the PyTorch CUDA runtime.
-
-### Build and run
+Run the following checks without any checkpoint or GPU.
 
 ```bash
-git clone https://github.com/trybushenko/Depth-Estimation-App.git
-cd Depth-Estimation-App
-
-docker compose up --build
+python -m pip install -r tests/requirements.txt
+python -m unittest discover -s tests -v
+cd src/frontend
+npm ci
+CI=true npm test -- --watchAll=false --runInBand
+CI=true npm run build
 ```
 
-Then open:
+### CPU smoke benchmark
 
-- frontend: `http://localhost:8080`
-- FastAPI docs: `http://localhost:8000/docs`
+With Compose running and the test dependencies installed, run `python scripts/benchmark.py` from the repository root. It checks liveness, readiness, the React route and disabled-model responses, then validates every prediction as a nonconstant RGB PNG of the correct size.
 
-The backend entrypoint downloads the configured Depth Anything weights at runtime into `tmp/model-weights/` if they are not already present.
+[Recorded samples](benchmarks/cpu-smoke.json) came from a Linux x86-64 sandbox reporting AMD EPYC 9V74, Python 3.12.16, PyTorch 2.10.0+cpu and two OpenMP threads. Nginx 1.28.2 served the built React entry page and proxied to a local Uvicorn process. This run used local processes with loopback ports in place of Compose networking. With two warm-ups and ten sequential requests, median latency was **2,074 ms** and nearest-rank p95 was **2,869 ms**. Timings cover HTTP upload through response receipt, excluding client-side PNG verification. The synthetic 256×256 gradient checks integration only. This small sample does not establish accuracy, production capacity or real-time performance.
 
-## Container design
-
-The frontend uses a multi-stage Docker build:
-
-1. Node builds the React application.
-2. Nginx serves the compiled static assets.
-3. Nginx proxies `/predict` requests to the backend service.
-
-The backend image:
-
-- starts from a PyTorch CUDA runtime
-- installs Python dependencies through Poetry
-- copies only the backend and depth-estimation source required at runtime
-- downloads model weights when the container starts
-- launches Uvicorn on port 8000
-
-A `.dockerignore` keeps notebooks, local caches, frontend files, and development artifacts out of the backend build context.
-
-## Current limitations
-
-This repository is a portfolio/research prototype rather than a production service.
-
-- The experimental LVLM component is imported by the current backend and can require additional model access and substantial GPU memory.
-- Automated API/model tests and CI are not yet part of this repository.
-- Benchmark notebooks provide the measurement harness, but there is not yet a versioned benchmark report committed as a release artifact.
-
-Those gaps are intentionally not hidden here: the project is useful as evidence of practical CV integration and serving work, while newer repositories focus more explicitly on release engineering, reproducibility, CI, and production-readiness.
-
-## Stack
-
-**ML/CV:** PyTorch, Depth Anything V2, OpenCV, NumPy  
-**Backend:** FastAPI, Uvicorn, Pillow  
-**Frontend:** React, TypeScript, Nginx  
-**Infrastructure:** Docker, Docker Compose, Poetry  
-**Benchmarking:** psutil, GPUtil, Pandas, Matplotlib
+See [the notebooks](notebooks/) for the original model variant comparisons and resource measurements.

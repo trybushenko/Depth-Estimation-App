@@ -1,46 +1,26 @@
-version: '3.8'
-
 services:
   backend:
     build:
       context: .
-      dockerfile: ./src/backend/Dockerfile
-    container_name: backend
+      dockerfile: src/backend/Dockerfile
     ports:
-      - "8000:8000"
-    networks:
-      - app-network
+      - "127.0.0.1:8000:8000"
     environment:
-      # Pass the token as an environment variable at runtime
-      HUGGING_FACE_TOKEN: ${HUGGING_FACE_TOKEN}
-      
+      DOWNLOAD_WEIGHTS: ${DOWNLOAD_WEIGHTS:-1}
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-2}
+    volumes:
+      - weights:/app/tmp/model-weights
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 2m
   frontend:
-    build:
-      context: ./src/frontend
-      dockerfile: Dockerfile
-    container_name: frontend
+    build: ./src/frontend
     ports:
-      - "8080:80"
-    networks:
-      - app-network
+      - "127.0.0.1:8080:80"
     depends_on:
       - backend
-
-  # lvlm_service:
-  #   build:
-  #     context: ./src/lvlm_service
-  #     dockerfile: Dockerfile
-  #   container_name: lvlm_service
-  #   ports:
-  #     - "5000:5000"
-  #   networks:
-  #     - app-network
-  #   deploy:
-  #     resources:
-  #       reservations:
-  #         devices:
-  #           - capabilities: [gpu]
-
-networks:
-  app-network:
-    driver: bridge
+volumes:
+  weights:

@@ -91,22 +91,23 @@ class DepthModel:
         )
         return model.to(self.device).eval()
 
-    def infer(self, images: List[np.ndarray]) -> np.ndarray:
+    def infer(self, images: List[np.ndarray]) -> List[np.ndarray]:
         depth_maps = []
 
         if type(images) != list:
             raise TypeError("Input must be a list of images.")
 
         for image in images:
-            if image.ndim != 3:
+            if image.ndim != 3 or image.shape[2] != 3:
                 raise ValueError("Input image must have 3 channels.")
 
             depth = self.model.infer_image(image)
 
-            depth_map_normalized = depth / np.max(depth)
-
-            depth_map_uint8 = (depth_map_normalized * 255).astype("uint8")
-            depth_map_uint8 = depth_map_uint8.squeeze()
+            if not np.isfinite(depth).all():
+                raise ValueError("Non-finite depth prediction")
+            peak = depth.max()
+            normalized = depth / peak if peak > 0 else np.zeros_like(depth)
+            depth_map_uint8 = (normalized * 255).astype("uint8")
 
             if self.grayscale:
                 depth = np.repeat(depth_map_uint8[..., np.newaxis], 3, axis=-1)

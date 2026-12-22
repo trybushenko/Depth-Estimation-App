@@ -1,0 +1,6 @@
+-r requirements.txt
+numpy==2.3.5
+opencv-python-headless==4.13.0.92
+# Install this pair first from https://download.pytorch.org/whl/cpu
+torch==2.10.0+cpu
+torchvision==0.25.0+cpu

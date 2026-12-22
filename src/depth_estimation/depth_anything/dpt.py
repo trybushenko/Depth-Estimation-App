@@ -234,12 +234,7 @@ class DepthAnything(nn.Module):
         image = transform({"image": image})["image"]
         image = torch.from_numpy(image).unsqueeze(0)
 
-        DEVICE = (
-            "cuda"
-            if torch.cuda.is_available()
-            else "mps" if torch.backends.mps.is_available() else "cpu"
-        )
-        image = image.to(DEVICE)
+        image = image.to(next(self.parameters()).device)
 
         return image, (h, w)
 

@@ -40,7 +40,6 @@ const ProcessButton = styled.button<{ disabled: boolean }>`
 
 const ImageUploadPage: React.FC = () => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const { predictDepthFromFile, depthMap, loading, error } = useDepthPrediction();
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -51,7 +50,6 @@ const ImageUploadPage: React.FC = () => {
       if (!['image/jpeg', 'image/png', 'image/jpg'].includes(file.type)) {
         alert('Unsupported file type. Please upload a JPEG or PNG image.');
         setSelectedFile(null);
-        setPreviewUrl(null);
         return;
       }
 
@@ -60,20 +58,12 @@ const ImageUploadPage: React.FC = () => {
       if (file.size > maxSizeMB * 1024 * 1024) {
         alert(`File size exceeds ${maxSizeMB}MB.`);
         setSelectedFile(null);
-        setPreviewUrl(null);
         return;
       }
 
       setSelectedFile(file);
-
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setPreviewUrl(reader.result as string);
-      };
-      reader.readAsDataURL(file);
     } else {
       setSelectedFile(null);
-      setPreviewUrl(null);
     }
   };
 

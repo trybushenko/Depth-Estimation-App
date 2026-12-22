@@ -50,7 +50,8 @@ export function useDepthGPT(): UseDepthGPTReturn {
       setChatHistory((prev) => [...prev, { text: data.lvlm_response, isUser: false }]);
     } catch (err: any) {
       console.error('Error in sendDepthGPTRequest:', err);
-      setError(err.response?.data?.detail || 'Error processing the request.');
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : 'Error processing the request.');
     } finally {
       setLoading(false);
     }
